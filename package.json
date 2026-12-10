@@ -1,0 +1,25 @@
+{
+  "name": "formulab-lavage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Calculateur de formulation et de dilution par pourcentage pour produits de lavage automobile",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.11"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

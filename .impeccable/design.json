@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T13:40:00Z",
+  "title": "Design System: MIXAGE %",
+  "extensions": {
+    "colorMeta": {
+      "ink-black": { "role": "primary", "displayName": "Ink Black", "canonical": "#0a0a0a" },
+      "paper-white": { "role": "primary", "displayName": "Paper White", "canonical": "#ffffff" },
+      "surface-subtle": { "role": "neutral", "displayName": "Subtle Surface", "canonical": "#f5f5f5" },
+      "ink-muted": { "role": "neutral", "displayName": "Muted Charcoal", "canonical": "#525252" },
+      "border-hairline": { "role": "neutral", "displayName": "Hairline Gray", "canonical": "#d4d4d4" },
+      "topbar-border": { "role": "neutral", "displayName": "Topbar Rule", "canonical": "#5a5a5a" },
+      "placeholder-gray": { "role": "neutral", "displayName": "Placeholder Gray", "canonical": "#8a8a8a" },
+      "empty-dash": { "role": "neutral", "displayName": "Empty Dash", "canonical": "#a3a3a3" },
+      "status-ok": { "role": "semantic", "displayName": "Balanced Green", "canonical": "#15803d" },
+      "status-ok-bg": { "role": "semantic", "displayName": "Balanced Green Tint", "canonical": "#f0fdf4" },
+      "status-warn": { "role": "semantic", "displayName": "Deficit Amber", "canonical": "#b45309" },
+      "status-warn-bg": { "role": "semantic", "displayName": "Deficit Amber Tint", "canonical": "#fffbeb" },
+      "status-err": { "role": "semantic", "displayName": "Overflow Red", "canonical": "#b91c1c" },
+      "status-err-bg": { "role": "semantic", "displayName": "Overflow Red Tint", "canonical": "#fef2f2" }
+    }
+  }
+}
