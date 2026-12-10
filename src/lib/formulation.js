@@ -34,6 +34,14 @@ export function formatQuantity(value) {
 }
 
 /**
+ * Format a monetary price value cleanly in French locale (2 decimals).
+ */
+export function formatPrice(value) {
+  if (!Number.isFinite(value)) return '0,00';
+  return formatFrNumber(value, 2, 2);
+}
+
+/**
  * Helpful conversion shown under a result (10 kL -> 10 000 L, 0,5 kg -> 500 g).
  */
 export function formatSecondaryUnit(value, unit) {
@@ -44,6 +52,17 @@ export function formatSecondaryUnit(value, unit) {
   if (unit === 'kg' && abs < 1) return `${formatFrNumber(value * 1000, 1, 0)} g`;
   if (unit === 'g' && abs >= 1000) return `${formatFrNumber(value / 1000, 3, 0)} kg`;
   return null;
+}
+
+/**
+ * Convert an amount in the selected unit to kg-equivalents for 1 kg reference pricing.
+ * (kL -> ×1000, L -> ×1, kg -> ×1, g -> /1000)
+ */
+export function toKgEquivalent(amount, unit) {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (unit === 'kL') return amount * 1000;
+  if (unit === 'g') return amount / 1000;
+  return amount;
 }
 
 export function sumPercent(components) {
@@ -59,12 +78,35 @@ export function isBalanced(total) {
 }
 
 /**
- * Amount of each component for a target quantity: qty × percent / 100.
+ * Cost contribution of each component per 1 kg of finished product: (percent / 100) * pricePerKg.
  */
-export function computeAmounts(components, targetQty) {
+export function computeProductCostPerKg(components) {
+  return components.reduce((sum, c) => {
+    const pct = Math.max(0, parseLocaleNumber(c.percent));
+    const price = Math.max(0, parseLocaleNumber(c.pricePerKg));
+    return sum + (pct / 100) * price;
+  }, 0);
+}
+
+/**
+ * Amount and price of each component for a target quantity and unit.
+ */
+export function computeAmounts(components, targetQty, unit = 'kg') {
   const qty = Math.max(0, parseLocaleNumber(targetQty));
   return components.map((c) => {
     const percent = Math.max(0, parseLocaleNumber(c.percent));
-    return { ...c, percent, amount: (qty * percent) / 100 };
+    const pricePerKg = Math.max(0, parseLocaleNumber(c.pricePerKg));
+    const amount = (qty * percent) / 100;
+    const amountKg = toKgEquivalent(amount, unit);
+    const costPerKgProduct = (percent / 100) * pricePerKg;
+    const totalPrice = amountKg * pricePerKg;
+    return {
+      ...c,
+      percent,
+      pricePerKg,
+      costPerKgProduct,
+      amount,
+      totalPrice
+    };
   });
 }

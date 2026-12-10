@@ -3,7 +3,9 @@ import { BarcodeMarkIcon, CheckIcon, EditIcon, PlusIcon, TrashIcon } from './com
 import {
   UNITS,
   computeAmounts,
+  computeProductCostPerKg,
   formatFrNumber,
+  formatPrice,
   formatQuantity,
   formatSecondaryUnit,
   isBalanced,
@@ -17,7 +19,8 @@ function newRow() {
   return {
     id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: '',
-    percent: ''
+    percent: '',
+    pricePerKg: ''
   };
 }
 
@@ -41,7 +44,8 @@ function toDraft(saved) {
     components: saved.components.map((c) => ({
       id: c.id,
       name: c.name,
-      percent: formatFrNumber(c.percent, 4)
+      percent: formatFrNumber(c.percent, 4),
+      pricePerKg: Number(c.pricePerKg) > 0 ? formatFrNumber(c.pricePerKg, 4) : ''
     }))
   };
 }
@@ -53,7 +57,7 @@ export default function App() {
     saved ? toDraft(saved) : { name: '', components: [newRow(), newRow()] }
   );
   const [qty, setQty] = useState(() => saved?.qty ?? '');
-  const [unit, setUnit] = useState(() => saved?.unit ?? 'L');
+  const [unit, setUnit] = useState(() => saved?.unit ?? 'kg');
 
   useEffect(() => {
     if (!saved) return;
@@ -115,6 +119,10 @@ function Setup({ draft, setDraft, onSave }) {
   const total = sumPercent(draft.components);
   const remaining = Math.round((100 - total) * 100) / 100;
   const balanced = isBalanced(total);
+  const unitCostPerKg = computeProductCostPerKg(draft.components);
+  const hasAnyPrice = draft.components.some(
+    (c) => parseLocaleNumber(c.pricePerKg) > 0
+  );
 
   const updateRow = (id, patch) => {
     setDraft((d) => ({
@@ -140,7 +148,8 @@ function Setup({ draft, setDraft, onSave }) {
       .map((c, i) => ({
         id: c.id,
         name: c.name.trim() || `Composant ${i + 1}`,
-        percent: Math.max(0, parseLocaleNumber(c.percent))
+        percent: Math.max(0, parseLocaleNumber(c.percent)),
+        pricePerKg: Math.max(0, parseLocaleNumber(c.pricePerKg))
       }))
       .filter((c) => c.percent > 0);
     onSave({ name: draft.name.trim(), components });
@@ -161,7 +170,7 @@ function Setup({ draft, setDraft, onSave }) {
       <div className="screen-body">
         <h1 className="screen-title">Configurer la formule</h1>
         <p className="screen-lead">
-          Ajoutez chaque composant et son pourcentage. Le total doit faire 100 %.
+          Ajoutez chaque composant, son pourcentage et son prix pour 1 kg. Le total doit faire 100 %.
         </p>
 
         <label className="field-label" htmlFor="product-name">
@@ -176,47 +185,83 @@ function Setup({ draft, setDraft, onSave }) {
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
         />
 
-        <div className="comp-head" aria-hidden="true">
-          <span>Composant</span>
-          <span>%</span>
-        </div>
+        <div className="comp-section-head">Composants</div>
         <ul className="comp-list">
-          {draft.components.map((c, i) => (
-            <li key={c.id} className="comp-row">
-              <input
-                type="text"
-                className="text-input comp-name"
-                placeholder={`Composant ${i + 1}`}
-                aria-label={`Nom du composant ${i + 1}`}
-                value={c.name}
-                autoFocus={c.id === focusId}
-                onChange={(e) => updateRow(c.id, { name: e.target.value })}
-              />
-              <div className="pct-field">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  className="pct-input"
-                  placeholder="0"
-                  aria-label={`Pourcentage du composant ${i + 1}`}
-                  value={c.percent}
-                  onChange={(e) =>
-                    updateRow(c.id, { percent: e.target.value.replace(/[^0-9.,]/g, '') })
-                  }
-                />
-                <span className="pct-suffix">%</span>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label={`Supprimer le composant ${i + 1}`}
-                disabled={draft.components.length <= 1}
-                onClick={() => removeRow(c.id)}
-              >
-                <TrashIcon />
-              </button>
-            </li>
-          ))}
+          {draft.components.map((c, i) => {
+            const pct = Math.max(0, parseLocaleNumber(c.percent));
+            const price = Math.max(0, parseLocaleNumber(c.pricePerKg));
+            const contrib = (pct / 100) * price;
+
+            return (
+              <li key={c.id} className="comp-card">
+                <div className="comp-top">
+                  <input
+                    type="text"
+                    className="text-input comp-name"
+                    placeholder={`Composant ${i + 1}`}
+                    aria-label={`Nom du composant ${i + 1}`}
+                    value={c.name}
+                    autoFocus={c.id === focusId}
+                    onChange={(e) => updateRow(c.id, { name: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Supprimer le composant ${i + 1}`}
+                    disabled={draft.components.length <= 1}
+                    onClick={() => removeRow(c.id)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
+
+                <div className="comp-metrics">
+                  <div className="metric-col">
+                    <span className="mini-label">Part (%)</span>
+                    <div className="pct-field">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="pct-input"
+                        placeholder="0"
+                        aria-label={`Pourcentage du composant ${i + 1}`}
+                        value={c.percent}
+                        onChange={(e) =>
+                          updateRow(c.id, { percent: e.target.value.replace(/[^0-9.,]/g, '') })
+                        }
+                      />
+                      <span className="pct-suffix">%</span>
+                    </div>
+                  </div>
+
+                  <div className="metric-col">
+                    <span className="mini-label">Prix / 1 kg</span>
+                    <div className="pct-field">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="pct-input"
+                        placeholder="0,00"
+                        aria-label={`Prix pour 1 kg du composant ${i + 1}`}
+                        value={c.pricePerKg}
+                        onChange={(e) =>
+                          updateRow(c.id, { pricePerKg: e.target.value.replace(/[^0-9.,]/g, '') })
+                        }
+                      />
+                      <span className="pct-suffix">/ kg</span>
+                    </div>
+                  </div>
+                </div>
+
+                {price > 0 && (
+                  <p className="comp-cost-line">
+                    Coût dans 1 kg de produit ({formatFrNumber(pct, 2)} %) :{' '}
+                    <strong>{formatPrice(contrib)}</strong>
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
 
         <button type="button" className="add-btn" onClick={addRow}>
@@ -226,6 +271,12 @@ function Setup({ draft, setDraft, onSave }) {
       </div>
 
       <div className="action-bar">
+        {hasAnyPrice && (
+          <div className="cost-summary-line">
+            <span>Coût du produit (pour 1 kg) :</span>
+            <strong>{formatPrice(unitCostPerKg)} / kg</strong>
+          </div>
+        )}
         <p className={`status ${statusClass}`} role="status">
           {balanced && <CheckIcon size={15} />}
           {statusText}
@@ -241,7 +292,16 @@ function Setup({ draft, setDraft, onSave }) {
 function Calculator({ formula, qty, setQty, unit, setUnit }) {
   const qtyNum = Math.max(0, parseLocaleNumber(qty));
   const hasQty = qtyNum > 0;
-  const rows = useMemo(() => computeAmounts(formula.components, qty), [formula, qty]);
+  const rows = useMemo(() => computeAmounts(formula.components, qty, unit), [formula, qty, unit]);
+  const hasPrices = formula.components.some((c) => Number(c.pricePerKg) > 0);
+  const unitCostPerKg = useMemo(
+    () => computeProductCostPerKg(formula.components),
+    [formula.components]
+  );
+  const totalBatchPrice = useMemo(
+    () => rows.reduce((sum, r) => sum + r.totalPrice, 0),
+    [rows]
+  );
 
   return (
     <main className="screen">
@@ -281,8 +341,15 @@ function Calculator({ formula, qty, setQty, unit, setUnit }) {
           ))}
         </div>
 
-        <section className="results" aria-live="polite" aria-label="Quantité de chaque composant">
-          <h2 className="results-title">À mélanger</h2>
+        <section className="results" aria-live="polite" aria-label="Quantité et prix de chaque composant">
+          <div className="results-head">
+            <h2 className="results-title">À mélanger</h2>
+            {hasPrices && (
+              <span className="unit-cost-tag">
+                Réf. : {formatPrice(unitCostPerKg)} / kg
+              </span>
+            )}
+          </div>
           <ul className="result-list">
             {rows.map((r) => {
               const secondary = hasQty ? formatSecondaryUnit(r.amount, unit) : null;
@@ -290,12 +357,18 @@ function Calculator({ formula, qty, setQty, unit, setUnit }) {
                 <li key={r.id} className="result-row">
                   <div className="result-name">
                     <span className="result-label">{r.name}</span>
-                    <span className="result-pct">{formatFrNumber(r.percent, 2)} %</span>
+                    <span className="result-pct">
+                      {formatFrNumber(r.percent, 2)} %
+                      {r.pricePerKg > 0 ? ` · ${formatPrice(r.pricePerKg)} / kg` : ''}
+                    </span>
                   </div>
                   <div className="result-amount">
                     <span className={`result-main ${hasQty ? '' : 'empty'}`}>
                       {hasQty ? `${formatQuantity(r.amount)} ${unit}` : `— ${unit}`}
                     </span>
+                    {hasQty && r.pricePerKg > 0 && (
+                      <span className="result-price">Prix : {formatPrice(r.totalPrice)}</span>
+                    )}
                     {secondary && <span className="result-sub">soit {secondary}</span>}
                   </div>
                 </li>
@@ -304,10 +377,18 @@ function Calculator({ formula, qty, setQty, unit, setUnit }) {
           </ul>
           <div className="result-total">
             <span>Total</span>
-            <span>{hasQty ? `${formatQuantity(qtyNum)} ${unit}` : `— ${unit}`}</span>
+            <div className="result-total-right">
+              <span>{hasQty ? `${formatQuantity(qtyNum)} ${unit}` : `— ${unit}`}</span>
+              {hasQty && hasPrices && (
+                <span className="result-total-price">Prix total : {formatPrice(totalBatchPrice)}</span>
+              )}
+            </div>
           </div>
           {!hasQty && (
-            <p className="hint">Saisissez une quantité pour voir le détail de chaque composant.</p>
+            <p className="hint">Saisissez une quantité pour voir le détail et le prix de chaque composant.</p>
+          )}
+          {hasQty && hasPrices && (unit === 'L' || unit === 'kL') && (
+            <p className="hint">Prix calculé sur la base 1 L ≈ 1 kg (1 kL ≈ 1 000 kg).</p>
           )}
         </section>
       </div>
