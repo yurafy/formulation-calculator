@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_VARIANTS,
   computeAmounts,
+  computeCustomCostsTotal,
   computeProductCostPerKg,
   computeVariantsBreakdown,
   isBalanced,
@@ -59,18 +60,27 @@ test('parses French comma and dot decimals safely', () => {
   assert.equal(parseLocaleNumber(''), 0);
 });
 
-test('divides 1000 kg across 5/10/25 kg variants and calculates each variant cost', () => {
+test('divides 1000 kg across 5/10/25 kg variants with packaging and custom costs', () => {
   const variants = [
-    { ...DEFAULT_VARIANTS[0], qty: '20' }, // 100 kg
-    { ...DEFAULT_VARIANTS[1], qty: '40' }, // 400 kg
-    { ...DEFAULT_VARIANTS[2], qty: '20' }  // 500 kg
+    { ...DEFAULT_VARIANTS[0], qty: '20', packagingCost: '2' },   // 100 kg, prod 450, pkg 40
+    { ...DEFAULT_VARIANTS[1], qty: '40', packagingCost: '3,5' }, // 400 kg, prod 1800, pkg 140
+    { ...DEFAULT_VARIANTS[2], qty: '20', packagingCost: '5' }    // 500 kg, prod 2250, pkg 100
   ];
   const res = computeVariantsBreakdown(variants, 1000, 4.5);
   assert.equal(res.totalAllocatedKg, 1000);
   assert.equal(res.remainingKg, 0);
   assert.equal(res.isExact, true);
   assert.equal(res.isOver, false);
-  assert.deepEqual(res.rows.map((r) => r.unitCost), [22.5, 45, 112.5]);
-  assert.deepEqual(res.rows.map((r) => r.totalCost), [450, 1800, 2250]);
-  assert.equal(res.totalVariantsCost, 4500);
+  assert.deepEqual(res.rows.map((r) => r.unitProductCost), [22.5, 45, 112.5]);
+  assert.deepEqual(res.rows.map((r) => r.unitCost), [24.5, 48.5, 117.5]);
+  assert.deepEqual(res.rows.map((r) => r.totalCost), [490, 1940, 2350]);
+  assert.equal(res.totalVariantsProductCost, 4500);
+  assert.equal(res.totalVariantsPackagingCost, 280);
+  assert.equal(res.totalVariantsCost, 4780);
+
+  const customTotal = computeCustomCostsTotal([
+    { id: 'x1', name: 'Transport', amount: '120' },
+    { id: 'x2', name: 'Étiquettes', amount: '50,5' }
+  ]);
+  assert.equal(customTotal, 170.5);
 });

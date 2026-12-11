@@ -4,6 +4,7 @@ import {
   DEFAULT_VARIANTS,
   UNITS,
   computeAmounts,
+  computeCustomCostsTotal,
   computeProductCostPerKg,
   computeVariantsBreakdown,
   formatFrNumber,
@@ -66,15 +67,21 @@ export default function App() {
       ? saved.variants
       : DEFAULT_VARIANTS
   );
+  const [customCosts, setCustomCosts] = useState(() =>
+    Array.isArray(saved?.customCosts) ? saved.customCosts : []
+  );
 
   useEffect(() => {
     if (!saved) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, qty, unit, variants }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...saved, qty, unit, variants, customCosts })
+      );
     } catch {
       // ignore quota errors
     }
-  }, [saved, qty, unit, variants]);
+  }, [saved, qty, unit, variants, customCosts]);
 
   const handleSave = (cleaned) => {
     setSaved(cleaned);
@@ -117,6 +124,8 @@ export default function App() {
           setUnit={setUnit}
           variants={variants}
           setVariants={setVariants}
+          customCosts={customCosts}
+          setCustomCosts={setCustomCosts}
         />
       )}
     </div>
@@ -299,8 +308,20 @@ function Setup({ draft, setDraft, onSave }) {
   );
 }
 
-function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants }) {
+function Calculator({
+  formula,
+  qty,
+  setQty,
+  unit,
+  setUnit,
+  variants,
+  setVariants,
+  customCosts,
+  setCustomCosts
+}) {
   const [customSize, setCustomSize] = useState('');
+  const [costName, setCostName] = useState('');
+  const [costAmount, setCostAmount] = useState('');
   const qtyNum = Math.max(0, parseLocaleNumber(qty));
   const hasQty = qtyNum > 0;
   const targetKg = toKgEquivalent(qtyNum, unit);
@@ -318,10 +339,29 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
     () => computeVariantsBreakdown(variants, targetKg, unitCostPerKg),
     [variants, targetKg, unitCostPerKg]
   );
+  const customCostsTotal = useMemo(
+    () => computeCustomCostsTotal(customCosts),
+    [customCosts]
+  );
+  const hasAnyPackaging = varBreakdown.rows.some((v) => v.packagingCost > 0);
+  const showCosts = hasPrices || hasAnyPackaging || customCostsTotal > 0;
+  const baseProductCost =
+    varBreakdown.totalAllocatedKg > 0 ? varBreakdown.totalVariantsProductCost : totalBatchPrice;
+  const fullTotalCost =
+    baseProductCost + varBreakdown.totalVariantsPackagingCost + customCostsTotal;
+  const fullCostDenominatorKg =
+    varBreakdown.totalAllocatedKg > 0 ? varBreakdown.totalAllocatedKg : targetKg;
 
   const setVariantQty = (id, nextVal) => {
     const cleaned = String(nextVal).replace(/[^0-9]/g, '');
     setVariants((prev) => prev.map((v) => (v.id === id ? { ...v, qty: cleaned } : v)));
+  };
+
+  const setVariantPackagingCost = (id, nextVal) => {
+    const cleaned = String(nextVal).replace(/[^0-9.,]/g, '');
+    setVariants((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, packagingCost: cleaned } : v))
+    );
   };
 
   const stepVariantQty = (id, delta) => {
@@ -348,13 +388,37 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
     if (size <= 0) return;
     setVariants((prev) => [
       ...prev,
-      { id: `v-${Date.now()}`, sizeKg: size, qty: '', isDefault: false }
+      { id: `v-${Date.now()}`, sizeKg: size, qty: '', packagingCost: '', isDefault: false }
     ]);
     setCustomSize('');
   };
 
   const removeVariant = (id) => {
     setVariants((prev) => prev.filter((v) => v.id !== id));
+  };
+
+  const handleAddCustomCost = (e) => {
+    e.preventDefault();
+    const amt = parseLocaleNumber(costAmount);
+    if (amt <= 0) return;
+    setCustomCosts((prev) => [
+      ...prev,
+      {
+        id: `cost-${Date.now()}`,
+        name: costName.trim() || `Coût ${prev.length + 1}`,
+        amount: costAmount
+      }
+    ]);
+    setCostName('');
+    setCostAmount('');
+  };
+
+  const updateCustomCost = (id, patch) => {
+    setCustomCosts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const removeCustomCost = (id) => {
+    setCustomCosts((prev) => prev.filter((c) => c.id !== id));
   };
 
   return (
@@ -477,9 +541,13 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
                             </button>
                           )}
                         </div>
-                        {hasPrices && (
+                        {(hasPrices || v.packagingCost > 0) && (
                           <span className="variant-unit-price">
-                            {formatPrice(v.unitCost)} / unité
+                            {v.packagingCost > 0
+                              ? `Prod. ${formatPrice(v.unitProductCost)} + Emb. ${formatPrice(
+                                  v.packagingCost
+                                )} = ${formatPrice(v.unitCost)} / u`
+                              : `${formatPrice(v.unitCost)} / unité`}
                           </span>
                         )}
                       </div>
@@ -514,6 +582,25 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
                       </div>
                     </div>
 
+                    <div className="variant-pkg-row">
+                      <label className="mini-label" htmlFor={`pkg-${v.id}`}>
+                        Emballage / unité
+                      </label>
+                      <div className="pct-field pkg-field">
+                        <input
+                          id={`pkg-${v.id}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="pct-input"
+                          placeholder="0,00"
+                          aria-label={`Coût emballage pour 1 variante de ${formatQuantity(v.sizeKg)} kg`}
+                          value={v.packagingCost ?? ''}
+                          onChange={(e) => setVariantPackagingCost(v.id, e.target.value)}
+                        />
+                        <span className="pct-suffix">/ u</span>
+                      </div>
+                    </div>
+
                     {(v.count > 0 || canFill) && (
                       <div className="variant-bottom">
                         <div className="variant-alloc">
@@ -535,7 +622,7 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
                             </button>
                           )}
                         </div>
-                        {hasPrices && v.count > 0 && (
+                        {(hasPrices || v.packagingCost > 0) && v.count > 0 && (
                           <span className="variant-cost">
                             Coût : <strong>{formatPrice(v.totalCost)}</strong>
                           </span>
@@ -570,6 +657,83 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
               </button>
             </form>
 
+            <div className="custom-costs-block">
+              <div className="results-head" style={{ marginTop: 28 }}>
+                <h3 className="results-title">Coûts supplémentaires</h3>
+                {customCostsTotal > 0 && (
+                  <span className="unit-cost-tag">+{formatPrice(customCostsTotal)}</span>
+                )}
+              </div>
+
+              {customCosts.length > 0 && (
+                <ul className="custom-cost-list">
+                  {customCosts.map((c) => (
+                    <li key={c.id} className="custom-cost-row">
+                      <input
+                        type="text"
+                        className="text-input"
+                        aria-label="Libellé du coût supplémentaire"
+                        value={c.name}
+                        onChange={(e) => updateCustomCost(c.id, { name: e.target.value })}
+                      />
+                      <div className="pct-field">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="pct-input"
+                          aria-label={`Montant pour ${c.name}`}
+                          value={c.amount}
+                          onChange={(e) =>
+                            updateCustomCost(c.id, {
+                              amount: e.target.value.replace(/[^0-9.,]/g, '')
+                            })
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Supprimer ${c.name}`}
+                        onClick={() => removeCustomCost(c.id)}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form className="custom-cost-form" onSubmit={handleAddCustomCost}>
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder="Coût perso (ex. Transport, MO)"
+                  aria-label="Nom du coût personnalisé"
+                  value={costName}
+                  onChange={(e) => setCostName(e.target.value)}
+                />
+                <div className="pct-field">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className="pct-input"
+                    placeholder="0,00"
+                    aria-label="Montant du coût personnalisé"
+                    value={costAmount}
+                    onChange={(e) => setCostAmount(e.target.value.replace(/[^0-9.,]/g, ''))}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="custom-variant-btn"
+                  disabled={parseLocaleNumber(costAmount) <= 0}
+                >
+                  <PlusIcon size={15} />
+                  Ajouter
+                </button>
+              </form>
+            </div>
+
             <div className="variant-summary">
               <p
                 className={`status ${
@@ -584,14 +748,50 @@ function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants
                     : `Reste à répartir : ${formatQuantity(varBreakdown.remainingKg)} kg`}
               </p>
 
-              <div className="result-total">
-                <span>Total variantes</span>
-                <div className="result-total-right">
-                  <span>{formatQuantity(varBreakdown.totalAllocatedKg)} kg</span>
-                  {hasPrices && (
-                    <span className="result-total-price">
-                      Coût total : {formatPrice(varBreakdown.totalVariantsCost)}
+              {showCosts && (
+                <div className="cost-breakdown-lines">
+                  <div className="cost-line">
+                    <span>
+                      Produit (formule
+                      {varBreakdown.totalAllocatedKg > 0
+                        ? ` · ${formatQuantity(varBreakdown.totalAllocatedKg)} kg`
+                        : ''}
+                      )
                     </span>
+                    <span>{formatPrice(baseProductCost)}</span>
+                  </div>
+                  {varBreakdown.totalVariantsPackagingCost > 0 && (
+                    <div className="cost-line">
+                      <span>Emballage des variantes</span>
+                      <span>{formatPrice(varBreakdown.totalVariantsPackagingCost)}</span>
+                    </div>
+                  )}
+                  {customCostsTotal > 0 && (
+                    <div className="cost-line">
+                      <span>Coûts supplémentaires</span>
+                      <span>{formatPrice(customCostsTotal)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="result-total">
+                <span>Total complet</span>
+                <div className="result-total-right">
+                  <span>
+                    {formatQuantity(varBreakdown.totalAllocatedKg)} kg
+                  </span>
+                  {showCosts && (
+                    <>
+                      <span className="result-total-price">
+                        Coût complet : {formatPrice(fullTotalCost)}
+                      </span>
+                      {fullCostDenominatorKg > 0 && (
+                        <span className="result-sub">
+                          soit {formatPrice(fullTotalCost / fullCostDenominatorKg)} / kg
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

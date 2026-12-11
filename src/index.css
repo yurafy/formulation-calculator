@@ -840,7 +840,73 @@ button {
 }
 
 .variant-summary {
-  margin-top: 16px;
+  margin-top: 20px;
+}
+
+.variant-pkg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pkg-field {
+  width: 132px;
+  height: 40px;
+}
+
+.pkg-field .pct-input {
+  font-size: 15px;
+}
+
+.custom-cost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.custom-cost-row {
+  display: grid;
+  grid-template-columns: 1fr 100px var(--tap);
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.custom-cost-row .pct-input {
+  padding-right: 10px;
+  font-size: 16px;
+}
+
+.custom-cost-form {
+  display: grid;
+  grid-template-columns: 1fr 96px auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.custom-cost-form .pct-input {
+  padding-right: 10px;
+  font-size: 15px;
+}
+
+.cost-breakdown-lines {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cost-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (min-width: 720px) {
