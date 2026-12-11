@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_VARIANTS,
   computeAmounts,
   computeProductCostPerKg,
+  computeVariantsBreakdown,
   isBalanced,
   parseLocaleNumber,
   sumPercent
@@ -55,4 +57,20 @@ test('parses French comma and dot decimals safely', () => {
   assert.equal(parseLocaleNumber('12,5'), 12.5);
   assert.equal(parseLocaleNumber(' 40.25 '), 40.25);
   assert.equal(parseLocaleNumber(''), 0);
+});
+
+test('divides 1000 kg across 5/10/25 kg variants and calculates each variant cost', () => {
+  const variants = [
+    { ...DEFAULT_VARIANTS[0], qty: '20' }, // 100 kg
+    { ...DEFAULT_VARIANTS[1], qty: '40' }, // 400 kg
+    { ...DEFAULT_VARIANTS[2], qty: '20' }  // 500 kg
+  ];
+  const res = computeVariantsBreakdown(variants, 1000, 4.5);
+  assert.equal(res.totalAllocatedKg, 1000);
+  assert.equal(res.remainingKg, 0);
+  assert.equal(res.isExact, true);
+  assert.equal(res.isOver, false);
+  assert.deepEqual(res.rows.map((r) => r.unitCost), [22.5, 45, 112.5]);
+  assert.deepEqual(res.rows.map((r) => r.totalCost), [450, 1800, 2250]);
+  assert.equal(res.totalVariantsCost, 4500);
 });

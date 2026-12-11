@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarcodeMarkIcon, CheckIcon, EditIcon, PlusIcon, TrashIcon } from './components/Icons';
 import {
+  DEFAULT_VARIANTS,
   UNITS,
   computeAmounts,
   computeProductCostPerKg,
+  computeVariantsBreakdown,
   formatFrNumber,
   formatPrice,
   formatQuantity,
   formatSecondaryUnit,
   isBalanced,
   parseLocaleNumber,
-  sumPercent
+  sumPercent,
+  toKgEquivalent
 } from './lib/formulation';
 
 const STORAGE_KEY = 'mixage_formule_v3';
@@ -58,15 +61,20 @@ export default function App() {
   );
   const [qty, setQty] = useState(() => saved?.qty ?? '');
   const [unit, setUnit] = useState(() => saved?.unit ?? 'kg');
+  const [variants, setVariants] = useState(() =>
+    Array.isArray(saved?.variants) && saved.variants.length > 0
+      ? saved.variants
+      : DEFAULT_VARIANTS
+  );
 
   useEffect(() => {
     if (!saved) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, qty, unit }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, qty, unit, variants }));
     } catch {
       // ignore quota errors
     }
-  }, [saved, qty, unit]);
+  }, [saved, qty, unit, variants]);
 
   const handleSave = (cleaned) => {
     setSaved(cleaned);
@@ -107,6 +115,8 @@ export default function App() {
           setQty={setQty}
           unit={unit}
           setUnit={setUnit}
+          variants={variants}
+          setVariants={setVariants}
         />
       )}
     </div>
@@ -289,9 +299,11 @@ function Setup({ draft, setDraft, onSave }) {
   );
 }
 
-function Calculator({ formula, qty, setQty, unit, setUnit }) {
+function Calculator({ formula, qty, setQty, unit, setUnit, variants, setVariants }) {
+  const [customSize, setCustomSize] = useState('');
   const qtyNum = Math.max(0, parseLocaleNumber(qty));
   const hasQty = qtyNum > 0;
+  const targetKg = toKgEquivalent(qtyNum, unit);
   const rows = useMemo(() => computeAmounts(formula.components, qty, unit), [formula, qty, unit]);
   const hasPrices = formula.components.some((c) => Number(c.pricePerKg) > 0);
   const unitCostPerKg = useMemo(
@@ -302,6 +314,48 @@ function Calculator({ formula, qty, setQty, unit, setUnit }) {
     () => rows.reduce((sum, r) => sum + r.totalPrice, 0),
     [rows]
   );
+  const varBreakdown = useMemo(
+    () => computeVariantsBreakdown(variants, targetKg, unitCostPerKg),
+    [variants, targetKg, unitCostPerKg]
+  );
+
+  const setVariantQty = (id, nextVal) => {
+    const cleaned = String(nextVal).replace(/[^0-9]/g, '');
+    setVariants((prev) => prev.map((v) => (v.id === id ? { ...v, qty: cleaned } : v)));
+  };
+
+  const stepVariantQty = (id, delta) => {
+    setVariants((prev) =>
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        const current = Math.max(0, Math.floor(parseLocaleNumber(v.qty)));
+        const next = Math.max(0, current + delta);
+        return { ...v, qty: next === 0 ? '' : String(next) };
+      })
+    );
+  };
+
+  const fillRemainingWithVariant = (id, sizeKg) => {
+    if (sizeKg <= 0 || varBreakdown.remainingKg < sizeKg) return;
+    const addCount = Math.floor(varBreakdown.remainingKg / sizeKg);
+    if (addCount <= 0) return;
+    stepVariantQty(id, addCount);
+  };
+
+  const handleAddVariant = (e) => {
+    e.preventDefault();
+    const size = parseLocaleNumber(customSize);
+    if (size <= 0) return;
+    setVariants((prev) => [
+      ...prev,
+      { id: `v-${Date.now()}`, sizeKg: size, qty: '', isDefault: false }
+    ]);
+    setCustomSize('');
+  };
+
+  const removeVariant = (id) => {
+    setVariants((prev) => prev.filter((v) => v.id !== id));
+  };
 
   return (
     <main className="screen">
@@ -391,6 +445,159 @@ function Calculator({ formula, qty, setQty, unit, setUnit }) {
             <p className="hint">Prix calculé sur la base 1 L ≈ 1 kg (1 kL ≈ 1 000 kg).</p>
           )}
         </section>
+
+        {hasQty && (
+          <section className="variants" aria-label="Répartition en variantes">
+            <div className="results-head">
+              <h2 className="results-title">Variantes (conditionnement)</h2>
+              <span className="unit-cost-tag">
+                Cible : {formatQuantity(targetKg)} kg
+              </span>
+            </div>
+
+            <ul className="variant-list">
+              {varBreakdown.rows.map((v) => {
+                const canFill = !varBreakdown.isOver && v.sizeKg > 0 && varBreakdown.remainingKg >= v.sizeKg;
+                const fillCount = canFill ? Math.floor(varBreakdown.remainingKg / v.sizeKg) : 0;
+
+                return (
+                  <li key={v.id} className="variant-card">
+                    <div className="variant-top">
+                      <div className="variant-info">
+                        <div className="variant-title-row">
+                          <span className="variant-size">{formatQuantity(v.sizeKg)} kg</span>
+                          {!v.isDefault && (
+                            <button
+                              type="button"
+                              className="variant-del-btn"
+                              aria-label={`Supprimer la variante ${formatQuantity(v.sizeKg)} kg`}
+                              onClick={() => removeVariant(v.id)}
+                            >
+                              <TrashIcon size={15} />
+                            </button>
+                          )}
+                        </div>
+                        {hasPrices && (
+                          <span className="variant-unit-price">
+                            {formatPrice(v.unitCost)} / unité
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="stepper">
+                        <button
+                          type="button"
+                          className="step-btn"
+                          aria-label={`Retirer 1 variante de ${formatQuantity(v.sizeKg)} kg`}
+                          disabled={v.count <= 0}
+                          onClick={() => stepVariantQty(v.id, -1)}
+                        >
+                          −
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          className="step-input"
+                          placeholder="0"
+                          aria-label={`Quantité de variantes ${formatQuantity(v.sizeKg)} kg`}
+                          value={v.qty}
+                          onChange={(e) => setVariantQty(v.id, e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="step-btn"
+                          aria-label={`Ajouter 1 variante de ${formatQuantity(v.sizeKg)} kg`}
+                          onClick={() => stepVariantQty(v.id, 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {(v.count > 0 || canFill) && (
+                      <div className="variant-bottom">
+                        <div className="variant-alloc">
+                          {v.count > 0 ? (
+                            <span>
+                              {v.count} × {formatQuantity(v.sizeKg)} kg ={' '}
+                              <strong>{formatQuantity(v.totalKg)} kg</strong>
+                            </span>
+                          ) : (
+                            <span className="variant-muted">0 kg répartis</span>
+                          )}
+                          {canFill && (
+                            <button
+                              type="button"
+                              className="fill-btn"
+                              onClick={() => fillRemainingWithVariant(v.id, v.sizeKg)}
+                            >
+                              +{fillCount} (reste)
+                            </button>
+                          )}
+                        </div>
+                        {hasPrices && v.count > 0 && (
+                          <span className="variant-cost">
+                            Coût : <strong>{formatPrice(v.totalCost)}</strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <form className="custom-variant-form" onSubmit={handleAddVariant}>
+              <div className="pct-field custom-variant-input">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="pct-input"
+                  placeholder="Taille personnalisée (ex. 20)"
+                  aria-label="Taille de variante personnalisée en kg"
+                  value={customSize}
+                  onChange={(e) => setCustomSize(e.target.value.replace(/[^0-9.,]/g, ''))}
+                />
+                <span className="pct-suffix">kg</span>
+              </div>
+              <button
+                type="submit"
+                className="custom-variant-btn"
+                disabled={parseLocaleNumber(customSize) <= 0}
+              >
+                <PlusIcon size={15} />
+                Ajouter
+              </button>
+            </form>
+
+            <div className="variant-summary">
+              <p
+                className={`status ${
+                  varBreakdown.isExact ? 'ok' : varBreakdown.isOver ? 'err' : 'warn'
+                }`}
+              >
+                {varBreakdown.isExact && <CheckIcon size={15} />}
+                {varBreakdown.isExact
+                  ? `${formatQuantity(varBreakdown.totalAllocatedKg)} kg répartis · complet`
+                  : varBreakdown.isOver
+                    ? `Dépassement de ${formatQuantity(Math.abs(varBreakdown.remainingKg))} kg`
+                    : `Reste à répartir : ${formatQuantity(varBreakdown.remainingKg)} kg`}
+              </p>
+
+              <div className="result-total">
+                <span>Total variantes</span>
+                <div className="result-total-right">
+                  <span>{formatQuantity(varBreakdown.totalAllocatedKg)} kg</span>
+                  {hasPrices && (
+                    <span className="result-total-price">
+                      Coût total : {formatPrice(varBreakdown.totalVariantsCost)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

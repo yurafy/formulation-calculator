@@ -110,3 +110,48 @@ export function computeAmounts(components, targetQty, unit = 'kg') {
     };
   });
 }
+
+export const DEFAULT_VARIANTS = [
+  { id: 'v-5', sizeKg: 5, qty: '', isDefault: true },
+  { id: 'v-10', sizeKg: 10, qty: '', isDefault: true },
+  { id: 'v-25', sizeKg: 25, qty: '', isDefault: true }
+];
+
+/**
+ * Divide a target batch (in kg-equivalents) across packaging variants and compute each variant's cost.
+ */
+export function computeVariantsBreakdown(variants, targetKg, unitCostPerKg) {
+  const safeTarget = Math.max(0, Number(targetKg) || 0);
+  const safeUnitCost = Math.max(0, Number(unitCostPerKg) || 0);
+
+  const rows = variants.map((v) => {
+    const sizeKg = Math.max(0, parseLocaleNumber(v.sizeKg));
+    const count = Math.max(0, Math.floor(parseLocaleNumber(v.qty)));
+    const totalKg = sizeKg * count;
+    const unitCost = sizeKg * safeUnitCost;
+    const totalCost = totalKg * safeUnitCost;
+    return {
+      ...v,
+      sizeKg,
+      count,
+      totalKg,
+      unitCost,
+      totalCost
+    };
+  });
+
+  const totalAllocatedKg = Math.round(rows.reduce((s, r) => s + r.totalKg, 0) * 10000) / 10000;
+  const remainingKg = Math.round((safeTarget - totalAllocatedKg) * 10000) / 10000;
+  const isExact = safeTarget > 0 && Math.abs(remainingKg) < 0.005;
+  const isOver = remainingKg < -0.005;
+  const totalVariantsCost = rows.reduce((s, r) => s + r.totalCost, 0);
+
+  return {
+    rows,
+    totalAllocatedKg,
+    remainingKg,
+    isExact,
+    isOver,
+    totalVariantsCost
+  };
+}
